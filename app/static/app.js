@@ -75,15 +75,26 @@ const btnFork = document.getElementById("btn-fork");
 if (btnFork) {
   btnFork.addEventListener("click", async () => {
     const name = document.getElementById("fork-name").value;
+    btnFork.disabled = true;
     try {
       const r = await postJSON(
         `/api/branches/${forkBranch}/fork/${forkSeq}`, { name });
-      toast(`分叉成功：重放 ${r.rerun} 条语句，确定性校验${r.verified ? "通过" : "失败"}`);
+      let msg;
+      if (r.resumed) {
+        msg = `重试续跑完成：本次实际重跑 ${r.rerun} 条` +
+          `（复用中断前完整快照 ${r.reused} 条，不计本次）` +
+          `，校验${r.verified ? "通过" : "失败"}`;
+      } else {
+        msg = `分叉成功：逐条重放 ${r.rerun} 条语句` +
+          `（初始库复制不计），确定性校验${r.verified ? "通过" : "失败"}`;
+      }
+      toast(msg);
       setTimeout(() => {
         window.location.href = `/?branch=${r.branch_id}`;
-      }, 900);
+      }, 1200);
     } catch (e) {
       toast(e.message, false);
+      btnFork.disabled = false;
     }
   });
 }

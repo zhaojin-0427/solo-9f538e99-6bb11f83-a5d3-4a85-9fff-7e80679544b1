@@ -4,9 +4,12 @@
 <section class="card">
   <h2>运行统计</h2>
   <div class="stat-strip big">
-    <div><b>{{ stats.total_rerun }}</b><span>回看/分叉实际重跑语句总数</span></div>
-    <div><b>{{ stats.retained_bytes | fmt_bytes }}</b><span>为历史保留的数据库副本总字节</span></div>
-    <div><b>{{ stats.snapshot_files }}</b><span>历史快照文件数</span></div>
+    <div><b>{{ stats.total_rerun }}</b><span>回看/分叉各次实跑实际重跑语句累计</span></div>
+    <div><b>{{ stats.retained_bytes | fmt_bytes }}</b><span>为历史保留的数据库副本总字节（种子 + 已登记快照）</span></div>
+    <div><b>{{ stats.snapshot_files }}</b><span>已登记历史快照数</span></div>
+    {% if stats.n_interrupted_runs %}
+    <div><b style="color:#b43535">{{ stats.n_interrupted_runs }}</b><span>中断后待续跑的分叉实跑</span></div>
+    {% endif %}
   </div>
 
   <h3>按操作类型统计重跑语句</h3>
@@ -15,8 +18,10 @@
     <tbody>
       <tr><td>REVIEW 回看</td><td>{{ stats.rerun_by_kind.get('REVIEW', 0) }}</td>
           <td>直接读取快照，重跑 0 条</td></tr>
-      <tr><td>FORK 分叉</td><td>{{ stats.rerun_by_kind.get('FORK', 0) }}</td>
-          <td>从样例库重放父链语句的条数之和</td></tr>
+      <tr><td>FORK 分叉（含中断实跑与重试续跑）</td><td>{{ stats.rerun_by_kind.get('FORK', 0) }}</td>
+          <td>每次实跑单独计数：仅计本次实际重放且完整快照已写出的语句；
+            中断那次已完成的条数重启后仍计入；重试复用的完整快照不计入新一次，
+            两次实跑条数都进入累计</td></tr>
       <tr><td>EXECUTE 现场执行</td><td>{{ stats.rerun_by_kind.get('EXECUTE', 0) }}</td>
           <td>现场新执行，不计重跑</td></tr>
       <tr><td>HANDOUT 讲义</td><td>{{ stats.rerun_by_kind.get('HANDOUT', 0) }}</td>
@@ -24,26 +29,81 @@
     </tbody>
   </table>
 
-  <h3>历史数据库副本占用</h3>
+  <h3>分叉尝试与重试记录（每次实跑单独计数）</h3>
+  <div class="table-wrap">
+  <table class="data">
+    <thead><tr>
+      <th>时间</th><th>父分支 / 节点</th><th>目标分支</th><th>方式</th>
+      <th>本次实跑条数</th><th>复用快照</th><th>状态</th><th>详情</th>
+    </tr></thead>
+    <tbody>
+    {% for r in stats.fork_runs %}
+      <tr>
+        <td class="nowrap">{{ r.started_at | datetime }}</td>
+        <td>{{ r.parent_name or r.parent_branch_id[:10] }} <span class="muted">#{{ r.fork_from_seq }}</span></td>
+        <td>{{ r.attempt_name }} <span class="muted small">{{ r.branch_id[:14] }}…</span></td>
+        <td>
+          {% if r.mode == 'fresh' %}<span class="badge fork">首次重放</span>
+          {% else %}<span class="badge review">重试续跑</span>{% endif %}
+          <span class="muted small">第 {{ r.run_index }} 次实跑</span>
+        </td>
+        <td><b>{{ r.rerun }}</b> / 共 {{ r.attempt_total }}</td>
+        <td>{{ r.reused }}</td>
+        <td>
+          {% if r.status == 'done' %}<span class="badge select">完成</span>
+          {% elif r.status == 'interrupted' %}<span class="badge delete">中断</span>
+          {% else %}<span class="badge update">进行中</span>{% endif %}
+        </td>
+        <td class="sql-cell">
+          <span class="muted small">台账进度 {{ r.attempt_done }}/{{ r.attempt_total }}</span>
+          {% if r.attempt_status == 'completed' %}· 分支已登记{% else %}· 尝试未完成，可从同一节点重试续跑{% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8" class="muted">尚无分叉记录。</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="muted small">
+    中断后用同一数据卷重启，上表与事件流中仍保留中断那次的实跑条数；
+    在父分支同一节点再次点击“从此分叉”即续跑：已完整写出并校验通过的前缀快照直接复用，
+    只重放剩余语句。
+  </p>
+
+  <h3>历史数据库副本占用（登记口径）</h3>
   <table class="data">
     <thead><tr><th>项目</th><th>字节</th><th>可读大小</th></tr></thead>
     <tbody>
       <tr><td>样例库种子副本 seed.sqlite3</td><td>{{ stats.seed_bytes }}</td><td>{{ stats.seed_bytes | fmt_bytes }}</td></tr>
-      <tr><td>各成功步骤快照（含各分支）</td><td>{{ stats.snapshot_bytes }}</td><td>{{ stats.snapshot_bytes | fmt_bytes }}</td></tr>
-      <tr><td><b>为历史保留合计（种子 + 快照）</b></td><td><b>{{ stats.retained_bytes }}</b></td><td><b>{{ stats.retained_bytes | fmt_bytes }}</b></td></tr>
+      <tr><td>已登记步骤快照（steps 表中每条步骤的完整快照，含各分支 step_0）</td>
+          <td>{{ stats.snapshot_bytes }}</td><td>{{ stats.snapshot_bytes | fmt_bytes }}</td></tr>
+      <tr><td><b>为历史保留合计（种子库 + 步骤登记齐全的分支快照）</b></td>
+          <td><b>{{ stats.retained_bytes }}</b></td><td><b>{{ stats.retained_bytes | fmt_bytes }}</b></td></tr>
+      <tr class="muted">
+        <td>未登记的中断残留快照文件（磁盘存在、steps 未登记；<b>不计入</b>历史副本）</td>
+        <td>{{ stats.orphan_snapshot_bytes }}（{{ stats.orphan_snapshot_files }} 个文件）</td>
+        <td>{{ stats.orphan_snapshot_bytes | fmt_bytes }}</td></tr>
       <tr><td>分支工作库（当前态，非历史副本）</td><td>{{ stats.working_bytes }}</td><td>{{ stats.working_bytes | fmt_bytes }}</td></tr>
     </tbody>
   </table>
+  {% if stats.orphan_snapshot_files %}
+  <div class="notice">
+    检测到 {{ stats.orphan_snapshot_files }} 个属于未完成分叉的残留快照（共
+    {{ stats.orphan_snapshot_bytes | fmt_bytes }}），未计入上方历史副本合计；
+    从同一节点重试续跑完成后，这些快照会被登记或被完整快照覆盖。
+  </div>
+  {% endif %}
 
   <h3>最近事件流（最多 30 条）</h3>
   <table class="data">
-    <thead><tr><th>类型</th><th>重跑条数</th><th>详情</th></tr></thead>
+    <thead><tr><th>类型</th><th>本次重跑条数</th><th>详情</th></tr></thead>
     <tbody>
     {% for e in stats.events %}
       <tr>
         <td><span class="badge {{ e.kind | lower }}">{{ e.kind }}</span></td>
         <td>{{ e.statements_rerun }}</td>
-        <td>{{ e.detail }}</td>
+        <td class="sql-cell">{{ e.detail }}</td>
       </tr>
     {% endfor %}
     </tbody>

@@ -161,10 +161,22 @@ def execute_statement(conn: sqlite3.Connection, sql: str) -> ExecOutcome:
 # 快照与初始化
 # ---------------------------------------------------------------------------
 def copy_db(src: str | Path, dst: str | Path) -> int:
-    """一致性复制一个 sqlite 库（含 wal 落盘），返回目标文件字节数。"""
+    """一致性复制一个 sqlite 库（含 wal 落盘），返回目标文件字节数。
+
+    目标若已存在（例如中断时分叉留下的“写了一半”的残缺快照），先删除目标
+    及其 WAL/SHM 侧车再复制：backup API 写入一个损坏的既有目标库会报
+    “file is not a database”，而快照语义本身就是用本次完整副本覆盖旧文件。
+    """
     src = Path(src)
     dst = Path(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
+    for suffix in ("", "-wal", "-shm"):
+        stale = Path(str(dst) + suffix)
+        try:
+            if stale.exists():
+                stale.unlink()
+        except OSError:
+            pass
     # 用 sqlite backup API，保证 WAL 内容合并进单一文件
     src_conn = sqlite3.connect(str(src))
     try:

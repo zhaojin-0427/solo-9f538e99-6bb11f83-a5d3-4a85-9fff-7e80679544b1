@@ -93,9 +93,14 @@ def create_app() -> Flask:
 
     @app.post("/api/branches/<branch_id>/fork/<int:seq>")
     def api_fork(branch_id: str, seq: int):
-        name = (request.json or {}).get("name", "")
+        payload = request.json or {}
+        name = payload.get("name", "")
+        # 默认：若同一节点存在未完成的分叉尝试则续跑（复用完整快照、单独计数）；
+        # 显式传 resume=false 则无条件开一条全新分叉。
+        allow_resume = bool(payload.get("resume", True))
         try:
-            result = store.fork(branch_id, seq, name)
+            result = store.fork(branch_id, seq, name,
+                                allow_resume=allow_resume)
         except SQLError as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
         return jsonify({"ok": True, "result": result})
@@ -159,5 +164,12 @@ def create_app() -> Flask:
                 return f"{size:.1f} {unit}" if unit != "B" else f"{int(size)} B"
             size /= 1024
         return f"{size:.1f} GB"
+
+    @app.template_filter("datetime")
+    def fmt_datetime(value: float | None) -> str:
+        if not value:
+            return "—"
+        import datetime as _dt
+        return _dt.datetime.fromtimestamp(value).strftime("%m-%d %H:%M:%S")
 
     return app
