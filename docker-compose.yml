@@ -1,0 +1,13 @@
+services:
+  sqldemo:
+    build: .
+    image: sqldemo:latest
+    container_name: sqldemo
+    ports:
+      - "8000:8000"
+    volumes:
+      - sqldemo-data:/data
+    restart: unless-stopped
+
+volumes:
+  sqldemo-data:

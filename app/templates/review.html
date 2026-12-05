@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}回看节点 #{{ seq }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ url_for('index', branch=branch.id) }}">← 返回分支「{{ branch.name }}」</a>
+
+<section class="card">
+  <h2>节点 #{{ seq }} 回看
+    <span class="muted small">分支：{{ branch.name }}</span>
+  </h2>
+  <div class="notice">
+    回看直接打开该节点保留的数据库快照，<b>实际重跑语句数：{{ data.rerun }}</b>，
+    不改动任何分支数据。
+  </div>
+  <p><span class="badge {{ data.step.action | lower }}">{{ data.step.action }}</span>
+     <code class="big-sql">{{ data.step.sql }}</code></p>
+
+  {% if data.query %}
+  <h3>该步骤的查询结果（冻结于成功时刻）</h3>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr>{% for c in data.query.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for row in data.query.rows %}
+        <tr>{% for v in row %}<td>{{ '' if v is none else v }}</td>{% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small">共 {{ data.query.row_count }} 行
+    {% if data.query.truncated %}（结果超过上限已截断）{% endif %}</p>
+  {% elif data.step.action != 'INIT' %}
+  <p class="muted">写操作（{{ data.step.action }}），影响行数：{{ data.step.changes }}</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>该节点的三张表数据（快照内容）</h2>
+  {% for tname, t in data.tables.items() %}
+  <h3 class="table-title">{{ tname }} <span class="muted small">{{ t.row_count }} 行</span></h3>
+  <div class="table-wrap">
+    <table class="data">
+      <thead><tr>{% for c in t.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for row in t.rows %}
+        <tr>{% for v in row %}<td>{{ '' if v is none else v }}</td>{% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
+  <div class="row" style="margin-top:12px">
+    <button class="btn primary" onclick="openFork('{{ branch.id }}', {{ seq }})">从此节点另开分支</button>
+  </div>
+</section>
+
+<div id="fork-modal" class="modal hidden">
+  <div class="modal-box">
+    <h3>从节点 #{{ seq }} 另开分支</h3>
+    <p class="muted small">新分支将从样例库出发重放 {{ seq }} 条语句，实际重跑数会记入统计。</p>
+    <input id="fork-name" type="text" placeholder="新分支名称">
+    <div class="row right">
+      <button class="btn" onclick="closeFork()">取消</button>
+      <button class="btn primary" id="btn-fork">创建分支</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>window.FORK_BRANCH = {{ branch.id | tojson }};</script>
+{% endblock %}

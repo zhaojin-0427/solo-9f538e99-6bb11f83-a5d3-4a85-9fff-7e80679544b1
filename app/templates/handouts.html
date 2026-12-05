@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}对照讲义{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>制作可打印对照讲义</h2>
+  <p class="muted small">从<b>不同分支</b>各选一个 SELECT 步骤，讲义在生成时冻结 SQL 与查询结果，
+    之后的任何演示改动都不会影响讲义内容。</p>
+  <input id="handout-title" type="text" placeholder="讲义标题，如：退课前 vs 改选后选课对照">
+  <div class="grid two-col">
+    <div>
+      <h3>查询一</h3>
+      <select id="item-1"></select>
+    </div>
+    <div>
+      <h3>查询二（须来自另一分支）</h3>
+      <select id="item-2"></select>
+    </div>
+  </div>
+  <div class="row">
+    <button class="btn primary" id="btn-make-handout">生成讲义</button>
+    <span id="handout-msg" class="msg"></span>
+  </div>
+</section>
+
+<section class="card">
+  <h2>已生成讲义（内容已固定）</h2>
+  {% if handouts %}
+  <ul class="handout-list">
+    {% for h in handouts %}
+    <li>
+      <a href="{{ url_for('handout_detail_page', handout_id=h.id) }}">
+        <strong>{{ h.title }}</strong>
+        <span class="muted small">编号 {{ h.id }} · 生成后不受后续演示影响</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">还没有讲义。</p>
+  {% endif %}
+</section>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.SELECT_STEPS = {{ select_steps | tojson }};
+</script>
+{% endblock %}

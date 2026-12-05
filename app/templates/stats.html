@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}运行统计{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>运行统计</h2>
+  <div class="stat-strip big">
+    <div><b>{{ stats.total_rerun }}</b><span>回看/分叉实际重跑语句总数</span></div>
+    <div><b>{{ stats.retained_bytes | fmt_bytes }}</b><span>为历史保留的数据库副本总字节</span></div>
+    <div><b>{{ stats.snapshot_files }}</b><span>历史快照文件数</span></div>
+  </div>
+
+  <h3>按操作类型统计重跑语句</h3>
+  <table class="data">
+    <thead><tr><th>操作</th><th>重跑语句数</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>REVIEW 回看</td><td>{{ stats.rerun_by_kind.get('REVIEW', 0) }}</td>
+          <td>直接读取快照，重跑 0 条</td></tr>
+      <tr><td>FORK 分叉</td><td>{{ stats.rerun_by_kind.get('FORK', 0) }}</td>
+          <td>从样例库重放父链语句的条数之和</td></tr>
+      <tr><td>EXECUTE 现场执行</td><td>{{ stats.rerun_by_kind.get('EXECUTE', 0) }}</td>
+          <td>现场新执行，不计重跑</td></tr>
+      <tr><td>HANDOUT 讲义</td><td>{{ stats.rerun_by_kind.get('HANDOUT', 0) }}</td>
+          <td>只冻结结果，不重跑</td></tr>
+    </tbody>
+  </table>
+
+  <h3>历史数据库副本占用</h3>
+  <table class="data">
+    <thead><tr><th>项目</th><th>字节</th><th>可读大小</th></tr></thead>
+    <tbody>
+      <tr><td>样例库种子副本 seed.sqlite3</td><td>{{ stats.seed_bytes }}</td><td>{{ stats.seed_bytes | fmt_bytes }}</td></tr>
+      <tr><td>各成功步骤快照（含各分支）</td><td>{{ stats.snapshot_bytes }}</td><td>{{ stats.snapshot_bytes | fmt_bytes }}</td></tr>
+      <tr><td><b>为历史保留合计（种子 + 快照）</b></td><td><b>{{ stats.retained_bytes }}</b></td><td><b>{{ stats.retained_bytes | fmt_bytes }}</b></td></tr>
+      <tr><td>分支工作库（当前态，非历史副本）</td><td>{{ stats.working_bytes }}</td><td>{{ stats.working_bytes | fmt_bytes }}</td></tr>
+    </tbody>
+  </table>
+
+  <h3>最近事件流（最多 30 条）</h3>
+  <table class="data">
+    <thead><tr><th>类型</th><th>重跑条数</th><th>详情</th></tr></thead>
+    <tbody>
+    {% for e in stats.events %}
+      <tr>
+        <td><span class="badge {{ e.kind | lower }}">{{ e.kind }}</span></td>
+        <td>{{ e.statements_rerun }}</td>
+        <td>{{ e.detail }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

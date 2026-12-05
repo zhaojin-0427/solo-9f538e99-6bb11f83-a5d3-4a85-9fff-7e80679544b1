@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}{{ data.handout.title }}{% endblock %}
+{% block content %}
+<div class="no-print">
+  <a class="back-link" href="{{ url_for('handouts_page') }}">← 讲义列表</a>
+  <div class="row">
+    <button class="btn primary" onclick="window.print()">🖨 打印 / 另存 PDF</button>
+  </div>
+</div>
+
+<section class="print-sheet">
+  <h1 class="print-title">SQL 对照讲义</h1>
+  <h2>{{ data.handout.title }}</h2>
+  <p class="muted small">讲义编号：{{ data.handout.id }} ｜
+    生成时间戳：{{ '%.0f' | format(data.handout.created_at) }} ｜
+    内容生成时冻结，后续演示不改变本讲义</p>
+
+  {% for it in data.handout_items %}
+  <div class="handout-block">
+    <h3>对照 {{ it.position }} — 分支「{{ it.branch_name }}」步骤 #{{ it.step_seq }}</h3>
+    <pre class="sql-print">{{ it.sql }}</pre>
+    <h4>查询结果</h4>
+    <table class="data print-table">
+      <thead><tr>{% for c in it.query.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for row in it.query.rows %}
+        <tr>{% for v in row %}<td>{{ '' if v is none else v }}</td>{% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted small">共 {{ it.query.row_count }} 行
+      {% if it.query.truncated %}（生成时已截断）{% endif %}</p>
+  </div>
+  {% if not loop.last %}<hr class="print-sep">{% endif %}
+  {% endfor %}
+</section>
+{% endblock %}

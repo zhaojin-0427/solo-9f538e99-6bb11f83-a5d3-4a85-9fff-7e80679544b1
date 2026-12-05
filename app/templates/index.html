@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="grid two-col">
+  <div class="card">
+    <h2>分支</h2>
+    <ul class="branch-list">
+      {% for b in branches %}
+      <li class="{% if b.id == selected %}active{% endif %}">
+        <a href="{{ url_for('index', branch=b.id) }}">
+          <strong>{{ b.name }}</strong>
+          <span class="muted">
+            成功步骤 {{ b.step_count }} ·
+            {% if b.parent_branch_id %}分叉自 #{{ b.fork_from_seq }}{% else %}样例库初始{% endif %}
+          </span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="stat-strip">
+      <div><b>{{ stats.n_branches }}</b><span>分支</span></div>
+      <div><b>{{ stats.n_steps }}</b><span>成功步骤</span></div>
+      <div><b>{{ stats.total_rerun }}</b><span>累计重跑语句</span></div>
+      <div><b>{{ stats.retained_bytes | fmt_bytes }}</b><span>历史副本</span></div>
+    </div>
+    <p class="muted small">回看/分叉时实际重跑语句数与历史库副本总字节数，详见
+      <a href="{{ url_for('stats_page') }}">运行统计</a>。</p>
+  </div>
+
+  <div class="card">
+    <h2>执行单条语句
+      {% if selected %}<span class="muted small">当前：{{ branches | selectattr('id','equalto',selected) | map(attribute='name') | first }}</span>{% endif %}
+    </h2>
+    <textarea id="sql-input" rows="4"
+      placeholder="只接受针对样例库的单条 SELECT / INSERT / UPDATE / DELETE，例如：&#10;INSERT INTO enrollment (sno, cno) VALUES ('S003', 'C01');"></textarea>
+    <div class="row">
+      <button id="btn-run" class="primary" {% if not selected %}disabled{% endif %}>执行</button>
+      <span id="run-msg" class="msg"></span>
+    </div>
+    <p class="muted small">
+      规则：只允许访问 student / course / enrollment 三表；选课必须引用已存在的学生与课程（外键）；
+      同一学生不能重复选同一门课（主键）。出错整句回滚，本分支停在上一成功步。
+    </p>
+  </div>
+</section>
+
+<section class="card">
+  <h2>成功步骤时间线（可回看 / 分叉）</h2>
+  <table class="steps">
+    <thead><tr><th>#</th><th>类型</th><th>语句 / 说明</th><th>影响行</th><th>操作</th></tr></thead>
+    <tbody>
+    {% for s in steps %}
+      <tr>
+        <td>{{ s.seq }}</td>
+        <td><span class="badge {{ s.action | lower }}">{{ s.action }}</span></td>
+        <td class="sql-cell"><code>{{ s.sql if s.action != 'INIT' else '样例库初始状态（seed）' }}</code></td>
+        <td>{{ s.changes if s.action != 'SELECT' and s.action != 'INIT' else '—' }}</td>
+        <td class="nowrap">
+          <a class="btn small" href="{{ url_for('review_page', branch_id=selected, seq=s.seq) }}">回看</a>
+          <button class="btn small" onclick="openFork('{{ selected }}', {{ s.seq }})">从此分叉</button>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>当前工作库表数据</h2>
+  {% if current %}
+    {% for tname, t in current.items() %}
+    <h3 class="table-title">{{ tname }} <span class="muted small">{{ t.row_count }} 行</span></h3>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr>{% for c in t.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for row in t.rows %}
+          <tr>{% for v in row %}<td>{{ '' if v is none else v }}</td>{% endfor %}</tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endfor %}
+  {% endif %}
+</section>
+
+<div id="fork-modal" class="modal hidden">
+  <div class="modal-box">
+    <h3>从节点 <span id="fork-seq"></span> 另开分支</h3>
+    <p class="muted small">新分支将从样例库出发，重放该节点及其之前的全部语句（每条都会记录实际重跑数），
+      与原分支完全隔离；重放结果会与原快照做确定性比对。</p>
+    <input id="fork-name" type="text" placeholder="新分支名称，如：退课演示线">
+    <div class="row right">
+      <button class="btn" onclick="closeFork()">取消</button>
+      <button class="btn primary" id="btn-fork">创建分支</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.CURRENT_BRANCH = {{ selected | tojson }};
+</script>
+{% endblock %}
